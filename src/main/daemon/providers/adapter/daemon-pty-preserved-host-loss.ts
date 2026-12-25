@@ -4,6 +4,14 @@ import { daemonConnectionOrdinal } from './daemon-connection-ordinal'
 import { GET_SIZE_PROTOCOL_VERSION } from '../../protocol/daemon-protocol-version'
 import { PROVIDER_RELAY_PROTOCOL_VERSION } from '../../protocol/daemon-provider-relay-protocol'
 import type { ListSessionsResult } from '../../protocol/daemon-rpc-contract'
+import {
+  isProvenProcessExit,
+  resolveUnreportedExitCause,
+  UNVERIFIED_PROCESS_EXIT_CODE
+} from '../../../../shared/terminal/pty/lifecycle/terminal-exit-cause'
+import { isHostShuttingDown } from '../../../startup/quit/host-shutdown-state'
+import type { DaemonPtyRouterExitEvent } from '../../protocol/daemon-pty-router-events'
+import { readSystemdStopping } from '../../process-scopes/systemd-stopping-state'
 import { createPtyExitPayload, emitPtyListeners } from './daemon-pty-listener-emission'
 import { DaemonPtyDaemonRecovery } from './daemon-pty-daemon-recovery'
 import type { DaemonPtyAdapterOptions } from './daemon-pty-adapter-options'
@@ -12,6 +20,15 @@ import {
   PRESERVED_ENDPOINT_LOSS_PROBE_DELAYS_MS,
   preservedDaemonProcessExited
 } from './daemon-preserved-endpoint-loss'
+
+function isUnrequestedExit({ code, cause }: Omit<DaemonPtyRouterExitEvent, 'id'>): boolean {
+  return isProvenProcessExit(code) && cause?.kind !== 'operator_close'
+}
+
+function isCleanExit({ code, cause }: Omit<DaemonPtyRouterExitEvent, 'id'>): boolean {
+  const reported = cause ?? resolveUnreportedExitCause(code)
+  return reported.kind === 'exited' && reported.exitCode === 0
+}
 
 /**
  * Ends lost PTYs as host loss so their panes can cold-restore: every PTY of a daemon kept from an
@@ -37,6 +54,7 @@ export abstract class DaemonPtyPreservedHostLoss extends DaemonPtyDaemonRecovery
     })
   }
 
+  private readonly readHostStopping: (() => Promise<boolean>) | undefined
   private readonly preservedEndpointLossProbeDelaysMs: readonly number[]
   private readonly preservedDaemonExited: (pid: number | undefined) => boolean
   private preservedEndpointLossProbe: Promise<void> | null = null
@@ -47,6 +65,7 @@ export abstract class DaemonPtyPreservedHostLoss extends DaemonPtyDaemonRecovery
 
   constructor(opts: DaemonPtyAdapterOptions) {
     super(opts)
+    this.readHostStopping = opts.readHostStopping ?? readSystemdStopping
     this.preservedEndpointLossProbeDelaysMs =
       opts.preservedEndpointLossProbeDelaysMs ?? PRESERVED_ENDPOINT_LOSS_PROBE_DELAYS_MS
     this.preservedDaemonExited = opts.preservedDaemonExited ?? preservedDaemonProcessExited
@@ -177,6 +196,65 @@ export abstract class DaemonPtyPreservedHostLoss extends DaemonPtyDaemonRecovery
     }
     this.preservedEndpointLossDeclared = true
     this.endSessionsAsHostLoss(ids)
+  }
+
+  protected finishExit(sessionId: string, exit: Omit<DaemonPtyRouterExitEvent, 'id'>): void {
+    const isHostLoss =
+      exit.hostLost === true ||
+      (exit.cause?.kind === 'unknown' && exit.cause.reason === 'host_lost')
+    if (isHostLoss) {
+      this.hostLossSessionIds.add(sessionId)
+    }
+    this.clearExitedSessionState(
+      sessionId,
+      exit.code,
+      exit.incarnationId,
+      isHostLoss ? { closeHistory: false } : undefined
+    )
+    emitPtyListeners(this.exitListeners, (listener) =>
+      listener(createPtyExitPayload(sessionId, isHostLoss ? { ...exit, hostLost: true } : exit))
+    )
+  }
+
+  /** A host going down is host loss, not the shell exiting: the pane keeps its tab and history. */
+  protected finishObservedExit(
+    sessionId: string,
+    exit: Omit<DaemonPtyRouterExitEvent, 'id'>
+  ): void {
+    const finish = (hostStopping: boolean): void => {
+      if (!hostStopping) {
+        this.finishExit(sessionId, exit)
+        return
+      }
+      console.info(`[pty] keeping the pane of ${sessionId}: its host is going down`)
+      this.finishExit(sessionId, {
+        code: UNVERIFIED_PROCESS_EXIT_CODE,
+        incarnationId: exit.incarnationId,
+        hostLost: true,
+        hostStopping: true
+      })
+    }
+    if (!isUnrequestedExit(exit)) {
+      finish(false)
+      return
+    }
+    // A clean exit is nearly always the user's own, so it closes at once instead of asking systemd.
+    if (isHostShuttingDown() || isCleanExit(exit) || !this.readHostStopping) {
+      finish(isHostShuttingDown())
+      return
+    }
+    void this.readHostStopping().then((stopping) => {
+      if (!this.isReplacedIncarnation(sessionId, exit.incarnationId)) {
+        // systemd may tell this server to stop before it answers.
+        finish(stopping || isHostShuttingDown())
+      }
+    })
+  }
+
+  /** A spawn that replaced this incarnation while its exit was checked owns the session now. */
+  protected isReplacedIncarnation(sessionId: string, incarnationId: string | undefined): boolean {
+    const current = this.sessionIncarnations.get(sessionId)
+    return current !== undefined && current !== incarnationId
   }
 
   private endSessionsAsHostLoss(ids: string[]): void {

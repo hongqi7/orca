@@ -8,7 +8,7 @@ import {
   daemonFencedKillPayload,
   supportsDaemonFencedTermination
 } from '../../protocol/daemon-fenced-kill-request'
-import { emitPtyListeners, createPtyExitPayload } from './daemon-pty-listener-emission'
+import { emitPtyListeners } from './daemon-pty-listener-emission'
 import type { DaemonPtyRouterExitEvent } from '../../protocol/daemon-pty-router-events'
 import { logWslPaneDiagnostic } from '../wsl/daemon-wsl-diagnostic-log'
 import { classifyWslPaneExit, WSL_DISTRO_LOSS_EXIT_CODE } from '../wsl/daemon-wsl-pane-exit'
@@ -248,27 +248,9 @@ export class DaemonPtyAdapter extends DaemonPtyPreservedHostLoss implements IPty
           void this.finishWslBridgeExit(event.sessionId, event.payload, wslDistro, exitAt)
           return
         }
-        this.finishExit(event.sessionId, event.payload)
+        this.finishObservedExit(event.sessionId, event.payload)
       }
     })
-  }
-
-  private finishExit(sessionId: string, exit: Omit<DaemonPtyRouterExitEvent, 'id'>): void {
-    const isHostLoss =
-      exit.hostLost === true ||
-      (exit.cause?.kind === 'unknown' && exit.cause.reason === 'host_lost')
-    if (isHostLoss) {
-      this.hostLossSessionIds.add(sessionId)
-    }
-    this.clearExitedSessionState(
-      sessionId,
-      exit.code,
-      exit.incarnationId,
-      isHostLoss ? { closeHistory: false } : undefined
-    )
-    emitPtyListeners(this.exitListeners, (listener) =>
-      listener(createPtyExitPayload(sessionId, isHostLoss ? { ...exit, hostLost: true } : exit))
-    )
   }
 
   /** A bridge pane whose distro went away is host loss: it keeps its tab and restorable history. */
@@ -292,9 +274,7 @@ export class DaemonPtyAdapter extends DaemonPtyPreservedHostLoss implements IPty
       },
       { verdict, code: exit.code, probeMs }
     )
-    // A spawn that replaced this incarnation meanwhile owns the session now.
-    const current = this.sessionIncarnations.get(sessionId)
-    if (current !== undefined && current !== exit.incarnationId) {
+    if (this.isReplacedIncarnation(sessionId, exit.incarnationId)) {
       return
     }
     if (verdict !== 'lost' && verdict !== 'rebooted') {
