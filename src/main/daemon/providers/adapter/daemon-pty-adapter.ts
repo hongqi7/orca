@@ -218,11 +218,7 @@ export class DaemonPtyAdapter extends DaemonPtyPreservedHostLoss implements IPty
             continue
           }
           const exits = operation.exitsBySessionId.get(event.sessionId) ?? []
-          exits.push({
-            code: event.payload.code,
-            ...(event.payload.incarnationId ? { incarnationId: event.payload.incarnationId } : {}),
-            ...(event.payload.cause ? { cause: event.payload.cause } : {})
-          })
+          exits.push(event.payload)
           operation.exitsBySessionId.set(event.sessionId, exits)
         }
         const wslDistro = this.wslDistrosBySessionId.get(event.sessionId)
@@ -260,6 +256,7 @@ export class DaemonPtyAdapter extends DaemonPtyPreservedHostLoss implements IPty
     wslDistro: string,
     exitAt: number
   ): Promise<void> {
+    const claimExit = this.holdExit(sessionId, exit)
     const verdict = await classifyWslPaneExit(wslDistro, exitAt, this.readRunningWslDistros, () =>
       this.wslBridgeBootIdentity.rebootedSinceSpawn(sessionId, wslDistro)
     )
@@ -274,7 +271,7 @@ export class DaemonPtyAdapter extends DaemonPtyPreservedHostLoss implements IPty
       },
       { verdict, code: exit.code, probeMs }
     )
-    if (this.isReplacedIncarnation(sessionId, exit.incarnationId)) {
+    if (!claimExit()) {
       return
     }
     if (verdict !== 'lost' && verdict !== 'rebooted') {

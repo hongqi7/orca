@@ -2,6 +2,7 @@ import '../../pty-subprocess/testing/mock-descendant-sweep'
 import { mkdtempSync, rmSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
+import { setImmediate } from 'node:timers/promises'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { TerminalExitCause } from '../../../../shared/terminal/pty/lifecycle/terminal-exit-cause'
 import type * as HostShutdownState from '../../../startup/quit/host-shutdown-state'
@@ -10,6 +11,8 @@ import { getDaemonSocketPath } from '../../launch/daemon-spawner'
 import type { DaemonPtyRouterExitEvent } from '../../protocol/daemon-pty-router-events'
 import { DaemonServer } from '../../server/daemon-server'
 import type { SubprocessHandle } from '../../sessions/session-subprocess-handle'
+import { HistoryReader } from '../../history/restoration/history-reader'
+import { DaemonClient } from '../../transport/client/daemon-client'
 import { DaemonPtyAdapter } from './daemon-pty-adapter'
 
 const shutdown = vi.hoisted(() => ({ requested: false }))
@@ -64,7 +67,13 @@ describe('terminals ending as their host goes down', () => {
     })
     await server.start()
     cleanups.push(() => server.shutdown())
-    const adapter = new DaemonPtyAdapter({ ...endpoint, readHostStopping })
+    const adapter = new DaemonPtyAdapter({
+      ...endpoint,
+      historyPath: join(dir, 'history'),
+      readHostStopping,
+      preservedEndpointLossProbeDelaysMs: [0],
+      preservedDaemonExited: () => true
+    })
     cleanups.push(() => adapter.dispose())
     const exits: DaemonPtyRouterExitEvent[] = []
     adapter.onExit((exit: DaemonPtyRouterExitEvent) => {
@@ -90,6 +99,9 @@ describe('terminals ending as their host goes down', () => {
       endAll: (code: number, cause?: TerminalExitCause) =>
         processes.forEach((end) => end(code, cause)),
       exits,
+      historyIsRestorable: (id: string) =>
+        new HistoryReader(join(dir, 'history')).hasRestorableHistory(id),
+      stopDaemon: () => server.shutdown(),
       savedTabs: () => Object.values(store.getWorkspaceSession().tabsByWorktree).flat()
     }
   }
@@ -129,6 +141,69 @@ describe('terminals ending as their host goes down', () => {
 
     await vi.waitFor(() => expect(exits).toHaveLength(1))
     expect(savedTabs()).toHaveLength(1)
+  })
+
+  it.each<[string, (tabs: Awaited<ReturnType<typeof runningTabs>>) => unknown]>([
+    ['the daemon is lost', ({ stopDaemon }) => stopDaemon()],
+    [
+      'the daemon is restarted',
+      ({ adapter }) => adapter.fanoutSyntheticExits(-1, { replacedByRestart: true })
+    ]
+  ])('reports one exit when %s while the host is being asked', async (_, endOtherwise) => {
+    const answer = Promise.withResolvers<boolean>()
+    const readHostStopping = vi.fn(() => answer.promise)
+    const tabs = await runningTabs(1, readHostStopping)
+    tabs.endAll(0, SIGTERM)
+    await vi.waitFor(() => expect(readHostStopping).toHaveBeenCalled())
+
+    await endOtherwise(tabs)
+    await vi.waitFor(() => expect(tabs.exits).toHaveLength(1))
+    answer.resolve(false)
+    await setImmediate()
+
+    expect(tabs.exits).toEqual([expect.objectContaining({ code: -1 })])
+  })
+
+  it('keeps the history restorable after the adapter is disposed', async () => {
+    const { adapter, endAll, exits, historyIsRestorable } = await runningTabs(1, async () => true)
+    endAll(0, SIGTERM)
+    await vi.waitFor(() => expect(exits).toHaveLength(1))
+
+    adapter.dispose()
+    await setImmediate()
+
+    expect(historyIsRestorable('pty-1')).toBe(true)
+  })
+
+  it.each([
+    ['while the host is still being asked', false],
+    ['once the host is known to be going down', true]
+  ])('keeps the history of a terminal that ends during a re-attach: %s', async (_, answerFirst) => {
+    const answer = Promise.withResolvers<boolean>()
+    const readHostStopping = vi.fn(() => answer.promise)
+    const { adapter, endAll, exits, historyIsRestorable } = await runningTabs(1, readHostStopping)
+    const { request } = DaemonClient.prototype
+    const spy = vi.spyOn(DaemonClient.prototype, 'request')
+    cleanups.push(() => spy.mockRestore())
+    spy.mockImplementation(async function (this: DaemonClient, type, ...args) {
+      const reply = await request.call(this, type, ...args)
+      if (type === 'createOrAttach') {
+        endAll(0, SIGTERM)
+        await vi.waitFor(() => expect(readHostStopping).toHaveBeenCalled())
+        if (answerFirst) {
+          answer.resolve(true)
+          await vi.waitFor(() => expect(exits).toHaveLength(1))
+        }
+      }
+      return reply
+    })
+
+    await expect(adapter.attach('pty-1')).rejects.toThrow()
+    answer.resolve(true)
+
+    await vi.waitFor(() => expect(exits).toHaveLength(1))
+    expect(historyIsRestorable('pty-1')).toBe(true)
+    expect(adapter.hasPty('pty-1')).toBe(false)
   })
 
   it('retires a terminal that a signal ends while its host keeps running', async () => {

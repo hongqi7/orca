@@ -240,6 +240,7 @@ export abstract class DaemonPtySessionInventory extends DaemonPtyProcessInspecti
         ...exit
       })
       this.sessionIncarnations.delete(id)
+      this.undecidedExits.delete(id)
       // Restart teardown clears activeSessionIds up front, so isolate each listener to notify remaining panes.
       emitPtyListeners(this.exitListeners, (listener) => {
         if (!exit.replacedByRestart) {

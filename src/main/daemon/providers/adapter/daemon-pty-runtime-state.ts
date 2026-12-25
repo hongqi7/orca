@@ -105,6 +105,8 @@ export abstract class DaemonPtyRuntimeState {
   protected wslDistrosBySessionId = new Map<string, string>()
   /** Bridge sessions this adapter turned into host loss; only their later close may find them gone. */
   protected readonly hostLossSessionIds = new Set<string>()
+  /** Exits not reported yet: their host is still being asked whether it is going away. */
+  protected readonly undecidedExits = new Map<string, Omit<DaemonPtyRouterExitEvent, 'id'>>()
   /** ORCA_PANE_KEY a WSL session was spawned with; its shell's folder is read by it at Sleep. */
   protected wslPaneKeysBySessionId = new Map<string, string>()
   /** A WSL bridge shell's folder read before a final checkpoint (Sleep or quit); that checkpoint keeps it. */
@@ -197,7 +199,10 @@ export abstract class DaemonPtyRuntimeState {
     this.nonFinalAdmissionDeniedSessionIds.delete(sessionId)
     this.lastFullCheckpointAt.delete(sessionId)
     this.stopCheckpointTimerIfIdle()
-    if (this.historyManager && closeHistory) {
+    if (!closeHistory) {
+      // Without its writer, neither a late close nor dispose can mark the history ended.
+      this.historyManager?.suspendSession(sessionId)
+    } else if (this.historyManager) {
       void this.historyManager
         .closeSession(sessionId, exitCode)
         .catch((error) => console.warn('[history] closeSession failed:', sessionId, error))

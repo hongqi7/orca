@@ -243,24 +243,33 @@ export abstract class DaemonPtyPreservedHostLoss extends DaemonPtyDaemonRecovery
       finish(isHostShuttingDown())
       return
     }
+    const claimExit = this.holdExit(sessionId, exit)
     void this.readHostStopping().then((stopping) => {
-      if (!this.isReplacedIncarnation(sessionId, exit.incarnationId)) {
+      if (claimExit()) {
         // systemd may tell this server to stop before it answers.
         finish(stopping || isHostShuttingDown())
       }
     })
   }
 
-  /** A spawn that replaced this incarnation while its exit was checked owns the session now. */
-  protected isReplacedIncarnation(sessionId: string, incarnationId: string | undefined): boolean {
-    const current = this.sessionIncarnations.get(sessionId)
-    return current !== undefined && current !== incarnationId
+  /** Holds an exit while its host is checked; the claim fails if a respawn or host loss took over. */
+  protected holdExit(sessionId: string, exit: Omit<DaemonPtyRouterExitEvent, 'id'>): () => boolean {
+    this.undecidedExits.set(sessionId, exit)
+    return () => {
+      if (this.undecidedExits.get(sessionId) !== exit) {
+        return false
+      }
+      this.undecidedExits.delete(sessionId)
+      const current = this.sessionIncarnations.get(sessionId)
+      return current === undefined || current === exit.incarnationId
+    }
   }
 
   private endSessionsAsHostLoss(ids: string[]): void {
     const exits = ids.map((id) => {
       const incarnationId = this.sessionIncarnations.get(id)
       this.hostLossSessionIds.add(id)
+      this.undecidedExits.delete(id)
       this.clearExitedSessionState(id, -1, incarnationId, { closeHistory: false })
       return createPtyExitPayload(id, { code: -1, incarnationId, hostLost: true })
     })
