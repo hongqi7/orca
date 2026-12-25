@@ -40,6 +40,7 @@ jobs:
           node lab/gen.mjs "$L/gen"; cp lab/flood.mjs lab/echo.mjs "$L/"
           "$ORCAD_BUN_EXECUTABLE" build --target=node --format=esm --outfile "$L/win.mjs" lab/win.mjs
           "$ORCAD_BUN_EXECUTABLE" build --target=node --format=esm --conditions=orca-source --outfile "$L/bare.mjs" lab/bare.mjs
+          "$ORCAD_BUN_EXECUTABLE" build --compile --aot --outfile "$L/timer.exe" lab/timer.mjs; cp lab/timer.mjs "$L/"; cp "$ORCAD_BUN_EXECUTABLE" "$L/bun.exe"
       - name: Install the released app for its Node daemon
         shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }
@@ -59,10 +60,11 @@ jobs:
           Get-ChildItem "$env:USERPROFILE\winlab\app" | Select-Object Name
           Get-Item "$env:USERPROFILE\winlab\app\resources\app.asar.unpacked\out\main\daemon-entry.js"
       - name: Whole daemon
-        env: { KINDS: 'plain', CC: '25', ARMS: 'node,aot,node2' }
+        env: { KINDS: 'plain,redraw,tabs', CC: '25', ARMS: 'node,aot,aot1,aotimm' }
         run: |
           cd "$USERPROFILE/winlab"; export LAB="$(cygpath -w "$PWD")" ORCA_APP_RESOURCES_PATH="$(cygpath -w "$PWD/app/resources")"
-          node bare.mjs 25 2 b.jsonl; node win.mjs 4 d.jsonl; node bare.mjs 25 2 b.jsonl
+          ARM=electron ELECTRON_RUN_AS_NODE=1 ./app/Orca.exe timer.mjs | cat; ARM=aot ./timer.exe | cat; ARM=jit ./bun.exe timer.mjs | cat
+          node win.mjs 5 d.jsonl
       - if: always()
         uses: actions/upload-artifact@v7
         with:

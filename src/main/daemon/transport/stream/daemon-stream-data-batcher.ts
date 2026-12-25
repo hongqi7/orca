@@ -1,4 +1,5 @@
 import type { Socket } from 'node:net'
+import { armFlush } from './lab-arm-flush'
 import { NDJSON_MAX_LINE_BYTES } from '../../../../shared/json-stream/main-process-ndjson-framer'
 import { recordDaemonStreamBacklogEvent } from './daemon-stream-backlog-probe'
 import { DaemonStreamBackpressure } from './daemon-stream-backpressure'
@@ -32,7 +33,6 @@ import type { ConnectedDaemonClient } from '../../server/daemon-client-connectio
 type StreamDataClient = Pick<ConnectedDaemonClient, 'streamSocket' | 'streamFraming'>
 
 // Both daemon and main batch output; a short interval limits their combined echo delay.
-const STREAM_DATA_BATCH_INTERVAL_MS = 2
 
 // Keep the socket FIFO shallow so bulk output cannot bury interactive replies.
 // Stay above the socket high-water mark so held writes have a drain wake-up.
@@ -111,7 +111,7 @@ export class DaemonStreamDataBatcher {
       return
     }
     if (!batch.timer) {
-      batch.timer = setTimeout(() => this.flush(clientId), STREAM_DATA_BATCH_INTERVAL_MS)
+      batch.timer = armFlush(() => this.flush(clientId))
     }
   }
 
@@ -125,7 +125,7 @@ export class DaemonStreamDataBatcher {
     batch.queue.push(accountDaemonStreamEntry(batch, { sessionId, data: '', control }))
     this.updateBackpressure(clientId, batch)
     if (!batch.timer) {
-      batch.timer = setTimeout(() => this.flush(clientId), STREAM_DATA_BATCH_INTERVAL_MS)
+      batch.timer = armFlush(() => this.flush(clientId))
     }
   }
 

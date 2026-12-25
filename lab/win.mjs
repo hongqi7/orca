@@ -35,7 +35,7 @@ const KINDS = process.env.KINDS.split(','),
 for (let i = 0; i < +N; i++) {
   for (let j = 0; j < ARMS.length; j++) {
     const arm = ARMS[(i % 2 ? ARMS.length - 1 - j + i : j + i) % ARMS.length],
-      bun = arm === 'aot'
+      bun = arm.startsWith('aot')
     const d = path.join(W, 'h', `${i}-${arm}`)
     fs.mkdirSync(path.join(d, 'daemon'), { recursive: true })
     const S = `\\\\.\\pipe\\orca-lab-${process.pid}-${ru()}`,
@@ -64,7 +64,9 @@ for (let i = 0; i < +N; i++) {
       DO_NOT_TRACK: '1',
       ORCA_TERMINAL_HOST_BIN: HOST,
       ORCA_APP_RESOURCES_PATH: R,
-      ...(bun ? { BUN_OPTIONS: '--smol' } : {})
+      ...(bun
+        ? { BUN_OPTIONS: '--smol', ORCA_LAB_BATCH_MS: { aot: '2', aot1: '1', aotimm: '-1' }[arm] }
+        : {})
     }
     const t0 = performance.now()
     const c = spawn(
