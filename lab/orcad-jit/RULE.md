@@ -34,3 +34,9 @@ Reported without a gate: quiet typing, CPU. Any row where Bun is slower is liste
 ## Run 3 (2026-12-25), written before its first result
 
 Main now has a typed xterm and a single loop for plain output, so the no-JIT server gets another chance. Arms: `nodeA`, `nodeB`, `jit`, `aot` (`--aot`), `aotsmol` (`aot` with `BUN_OPTIONS=--smol`). Margins, statistics and conditions 1-4 are unchanged. This is a screening run: it may only choose one arm, which must pass again in a separate run.
+
+## After run 3, before run 4
+
+- Run 3 (377 rounds): every row resolved, no failed operation, `jit`, `aot` and `aotsmol` all pass. Slower than Node but inside the margin: typing in a flood, `aot` +0.5 ms p50 and +0.9 ms p95; Ctrl+C p95 +1.4 ms.
+- Private memory of the server: Node 264-273 MB, `jit` 166, `aot` 51, `aotsmol` 52.
+- Chosen arm: `aot`. It uses the least memory, and `--smol` adds a setting without saving more. Run 4 uses only `nodeA`, `nodeB`, `aot`, rebuilt from the same source. Margins and statistics are unchanged. Run 4 alone decides.

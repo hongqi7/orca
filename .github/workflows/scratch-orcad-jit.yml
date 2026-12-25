@@ -66,7 +66,7 @@ jobs:
       - run: tar -C "$HOME" --zstd -xf ~/dl/lab.tar.zst && cp lab/orcad-jit/*.mjs ~/lab/ && lscpu | grep -E 'Model name|^CPU\(s\)' && free -m
       - name: Measure
         env: { JOB_N: '${{ matrix.n }}' }
-        run: cd ~/lab && timeout 5400 taskset -c 3 node perf.mjs 75 "result-$JOB_N.jsonl" nodeA,nodeB,jit,aot,aotsmol
+        run: cd ~/lab && timeout 5400 taskset -c 3 node perf.mjs 75 "result-$JOB_N.jsonl" nodeA,nodeB,aot
       - if: always()
         uses: actions/upload-artifact@v7
         with: { name: 'result-${{ matrix.n }}', path: '~/lab/result-*.jsonl', retention-days: 14 }
