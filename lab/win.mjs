@@ -195,6 +195,9 @@ for (let i = 0; i < +N; i++) {
       }
       rec.ctrlc.push(+Math.max(0, last - t).toFixed(2))
     }
+    rec.layer = ps(
+      "(Get-Process conhost,OpenConsole -ErrorAction SilentlyContinue | Group-Object Name | ForEach-Object { $_.Name + '=' + $_.Count }) -join ' '"
+    )
     rec.mem1 = mem(c.pid)
     await sleep(20000)
     rec.mem20 = mem(c.pid)

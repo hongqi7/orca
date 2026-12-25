@@ -14,7 +14,7 @@ env:
   DO_NOT_TRACK: '1'
 jobs:
   speed:
-    timeout-minutes: 150
+    timeout-minutes: 75
     strategy:
       fail-fast: false
       matrix:
@@ -23,9 +23,7 @@ jobs:
           - { os: windows-2022, n: 2 }
           - { os: windows-2022, n: 3 }
           - { os: windows-2022, n: 4 }
-          - { os: windows-11-arm, n: 1 }
-          - { os: windows-11-arm, n: 2 }
-          - { os: windows-11-arm, n: 3 }
+          - { os: windows-2022, n: 5 }
     runs-on: ${{ matrix.os }}
     defaults: { run: { shell: bash } }
     steps:
@@ -41,6 +39,7 @@ jobs:
           node config/scripts/native-build/build-orca-terminal-host.mjs; cp native/orca-terminal-host/.build/win32-*/orca-terminal-host.exe "$L/"
           node lab/gen.mjs "$L/gen"; cp lab/flood.mjs lab/echo.mjs "$L/"
           "$ORCAD_BUN_EXECUTABLE" build --target=node --format=esm --outfile "$L/win.mjs" lab/win.mjs
+          "$ORCAD_BUN_EXECUTABLE" build --target=node --format=esm --conditions=orca-source --outfile "$L/bare.mjs" lab/bare.mjs
       - name: Install the released app for its Node daemon
         shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }
@@ -60,14 +59,10 @@ jobs:
           Get-ChildItem "$env:USERPROFILE\winlab\app" | Select-Object Name
           Get-Item "$env:USERPROFILE\winlab\app\resources\app.asar.unpacked\out\main\daemon-entry.js"
       - name: Whole daemon
-        env:
-          {
-            KINDS: 'plain,colour,redraw,unicode,long,erase,ink,clear,menu,tabs,gitdiff,makelog,lines',
-            CC: '15',
-            ARMS: 'node,aot,node2'
-          }
+        env: { KINDS: 'plain', CC: '25', ARMS: 'node,aot,node2' }
         run: |
-          cd "$USERPROFILE/winlab"; LAB="$(cygpath -w "$PWD")" node win.mjs 9 d.jsonl; python "$GITHUB_WORKSPACE/lab/lab.py" d.jsonl node
+          cd "$USERPROFILE/winlab"; export LAB="$(cygpath -w "$PWD")" ORCA_APP_RESOURCES_PATH="$(cygpath -w "$PWD/app/resources")"
+          node bare.mjs 25 2 b.jsonl; node win.mjs 4 d.jsonl; node bare.mjs 25 2 b.jsonl
       - if: always()
         uses: actions/upload-artifact@v7
         with:
