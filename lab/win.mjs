@@ -64,9 +64,7 @@ for (let i = 0; i < +N; i++) {
       DO_NOT_TRACK: '1',
       ORCA_TERMINAL_HOST_BIN: HOST,
       ORCA_APP_RESOURCES_PATH: R,
-      ...(bun
-        ? { BUN_OPTIONS: '--smol', ORCA_LAB_BATCH_MS: { aot: '2', aot1: '1', aotimm: '-1' }[arm] }
-        : {})
+      ...(bun ? { BUN_OPTIONS: '--smol', ORCA_LAB_BATCH_MS: arm.slice(3) } : {})
     }
     const t0 = performance.now()
     const c = spawn(

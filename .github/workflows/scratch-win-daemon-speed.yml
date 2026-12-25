@@ -60,10 +60,10 @@ jobs:
           Get-ChildItem "$env:USERPROFILE\winlab\app" | Select-Object Name
           Get-Item "$env:USERPROFILE\winlab\app\resources\app.asar.unpacked\out\main\daemon-entry.js"
       - name: Whole daemon
-        env: { KINDS: 'plain,redraw,tabs', CC: '25', ARMS: 'node,aot,aot1,aotimm' }
+        env: { KINDS: 'plain,redraw,tabs', CC: '25', ARMS: 'node,aot2,aot4,aot8,aot12' }
         run: |
           cd "$USERPROFILE/winlab"; export LAB="$(cygpath -w "$PWD")" ORCA_APP_RESOURCES_PATH="$(cygpath -w "$PWD/app/resources")"
-          ARM=electron ELECTRON_RUN_AS_NODE=1 ./app/Orca.exe timer.mjs | cat; ARM=aot ./timer.exe | cat; ARM=jit ./bun.exe timer.mjs | cat
+          true
           node win.mjs 5 d.jsonl
       - if: always()
         uses: actions/upload-artifact@v7
