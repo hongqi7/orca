@@ -35,13 +35,21 @@ jobs:
           node config/scripts/native-build/build-orca-terminal-host.mjs; cp native/orca-terminal-host/.build/win32-*/orca-terminal-host.exe "$L/"
           node lab/gen.mjs "$L/gen"; cp lab/flood.mjs lab/echo.mjs "$L/"
           "$ORCAD_BUN_EXECUTABLE" build --target=node --format=esm --outfile "$L/win.mjs" lab/win.mjs
-      - name: Get the released app for its Node daemon
+      - name: Install the released app for its Node daemon
+        shell: pwsh
         env: { GH_TOKEN: '${{ github.token }}' }
         run: |
-          set -e; L="$USERPROFILE/winlab"; cd "$RUNNER_TEMP"
-          f=orca-windows-setup$([ "$RUNNER_ARCH" = ARM64 ] && echo -arm64).exe
-          gh release download v1.4.322 -R stablyai/orca -p "$f"; 7z x -y -oins "$f" >/dev/null; p=$(find ins -name 'app-*.7z' | head -1); echo "$p"; 7z x -y "-o$L/app" "$p" >/dev/null
-          ls "$L/app" | head -30; ls "$L/app/resources/app.asar.unpacked/out/main/daemon-entry.js"
+          $f = if ($env:RUNNER_ARCH -eq 'ARM64') { 'orca-windows-setup-arm64.exe' } else { 'orca-windows-setup.exe' }
+          gh release download v1.4.322 -R stablyai/orca -p $f --dir $env:RUNNER_TEMP
+          $p = Start-Process -FilePath "$env:RUNNER_TEMP\$f" -ArgumentList '/S' -PassThru
+          if (-not $p.WaitForExit(600000)) { throw 'installer timed out' }
+          "installer exit $($p.ExitCode)"
+          Get-Process | Where-Object { $_.Path -like '*orca*' } | Select-Object Name, Id, Path
+          $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs", $env:ProgramFiles -Recurse -Depth 2 -Filter 'Orca.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
+          if (-not $exe) { Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Depth 1 | Select-Object FullName; throw 'Orca.exe not found' }
+          Copy-Item $exe.DirectoryName "$env:USERPROFILE\winlab\app" -Recurse
+          Get-ChildItem "$env:USERPROFILE\winlab\app" | Select-Object Name
+          Get-Item "$env:USERPROFILE\winlab\app\resources\app.asar.unpacked\out\main\daemon-entry.js"
       - name: Whole daemon
         env: { KINDS: 'plain,redraw,tabs', CC: '3', ARMS: 'node,aot' }
         run: |
