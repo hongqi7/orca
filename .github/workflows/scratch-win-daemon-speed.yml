@@ -1,0 +1,56 @@
+# SCRATCH, never merged: Windows terminal daemon speed, Node versus Bun AOT, on synthetic output
+name: scratch win daemon speed
+on:
+  push:
+    branches: [nwparker/scratch-win-daemon-speed]
+permissions:
+  contents: read
+concurrency:
+  group: scratch-win-daemon-speed
+  cancel-in-progress: true
+env:
+  ORCA_BACKGROUND_LAUNCH: '1'
+  ORCA_TELEMETRY_DISABLED: '1'
+  DO_NOT_TRACK: '1'
+jobs:
+  speed:
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [windows-2022]
+        n: [1]
+    runs-on: ${{ matrix.os }}
+    defaults: { run: { shell: bash } }
+    steps:
+      - uses: actions/checkout@v6
+        with: { persist-credentials: false }
+      - uses: ./.github/actions/install-node-dependencies
+        with: { native-runtime: node }
+      - name: Build the helper and the terminal host
+        run: |
+          set -e; L="$USERPROFILE/winlab"; mkdir -p "$L"
+          export ORCAD_BUN_EXECUTABLE="$(node -p "require('path').resolve('node_modules/bun/bin/bun.exe')")"; "$ORCAD_BUN_EXECUTABLE" --version
+          node config/scripts/desktop-build/build-desktop-bun-aot-runtime.mjs --out-dir "$L/aot"; ls -la "$L/aot"
+          node config/scripts/native-build/build-orca-terminal-host.mjs; cp native/orca-terminal-host/.build/win32-*/orca-terminal-host.exe "$L/"
+          node lab/gen.mjs "$L/gen"; cp lab/flood.mjs lab/echo.mjs "$L/"
+          "$ORCAD_BUN_EXECUTABLE" build --target=node --format=esm --outfile "$L/win.mjs" lab/win.mjs
+      - name: Get the released app for its Node daemon
+        env: { GH_TOKEN: '${{ github.token }}' }
+        run: |
+          set -e; L="$USERPROFILE/winlab"; cd "$RUNNER_TEMP"
+          f=orca-windows-setup$([ "$RUNNER_ARCH" = ARM64 ] && echo -arm64).exe
+          gh release download v1.4.322 -R stablyai/orca -p "$f"; 7z x -y -oins "$f" >/dev/null; p=$(find ins -name 'app-*.7z' | head -1); echo "$p"; 7z x -y "-o$L/app" "$p" >/dev/null
+          ls "$L/app" | head -30; ls "$L/app/resources/app.asar.unpacked/out/main/daemon-entry.js"
+      - name: Whole daemon
+        env: { KINDS: 'plain,redraw,tabs', CC: '3', ARMS: 'node,aot' }
+        run: |
+          cd "$USERPROFILE/winlab"; LAB="$(cygpath -w "$PWD")" node win.mjs 1 d.jsonl; python "$GITHUB_WORKSPACE/lab/lab.py" d.jsonl node
+      - if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          {
+            name: 'win-${{ matrix.os }}-${{ matrix.n }}',
+            path: ~/winlab/*.jsonl,
+            retention-days: 7
+          }
