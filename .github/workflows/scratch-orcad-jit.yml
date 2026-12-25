@@ -42,7 +42,7 @@ jobs:
           n "$(git ls-files '*/pack-orcad-server-artifact.mjs')" --template out/orcad-template --target linux-x64-glibc --expected-runtime node --out-dir out/orca-server
           B=config/scripts/orcad-distribution/server-bundle/build-orcad-bun.mjs
           ORCAD_BENCH_JIT=1 n $B --target linux-x64-glibc --no-aot --out-dir out/orcad-jit
-          n $B --target linux-x64-glibc --aot --out-dir out/orcad-aot; cat out/orcad-aot/.aot; ls -la out/orcad-aot out/orcad-jit | head -40
+          n $B --target linux-x64-glibc --aot --out-dir out/orcad-aot; cat out/orcad-aot/.aot; du -sh out/orcad-aot out/orcad-jit
           bash lab/orcad-jit/slots.sh "$HOME/lab"
       - name: Smoke every arm
         run: |
