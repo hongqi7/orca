@@ -18,8 +18,14 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        os: [windows-2022]
-        n: [1]
+        include:
+          - { os: windows-2022, n: 1 }
+          - { os: windows-2022, n: 2 }
+          - { os: windows-2022, n: 3 }
+          - { os: windows-2022, n: 4 }
+          - { os: windows-11-arm, n: 1 }
+          - { os: windows-11-arm, n: 2 }
+          - { os: windows-11-arm, n: 3 }
     runs-on: ${{ matrix.os }}
     defaults: { run: { shell: bash } }
     steps:
@@ -54,9 +60,14 @@ jobs:
           Get-ChildItem "$env:USERPROFILE\winlab\app" | Select-Object Name
           Get-Item "$env:USERPROFILE\winlab\app\resources\app.asar.unpacked\out\main\daemon-entry.js"
       - name: Whole daemon
-        env: { KINDS: 'plain,redraw,tabs', CC: '3', ARMS: 'node,aot' }
+        env:
+          {
+            KINDS: 'plain,colour,redraw,unicode,long,erase,ink,clear,menu,tabs,gitdiff,makelog,lines',
+            CC: '15',
+            ARMS: 'node,aot,node2'
+          }
         run: |
-          cd "$USERPROFILE/winlab"; LAB="$(cygpath -w "$PWD")" node win.mjs 1 d.jsonl; python "$GITHUB_WORKSPACE/lab/lab.py" d.jsonl node
+          cd "$USERPROFILE/winlab"; LAB="$(cygpath -w "$PWD")" node win.mjs 9 d.jsonl; python "$GITHUB_WORKSPACE/lab/lab.py" d.jsonl node
       - if: always()
         uses: actions/upload-artifact@v7
         with:
