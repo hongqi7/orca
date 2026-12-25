@@ -44,7 +44,10 @@ jobs:
           $p = Start-Process -FilePath "$env:RUNNER_TEMP\$f" -ArgumentList '/S' -PassThru
           if (-not $p.WaitForExit(600000)) { throw 'installer timed out' }
           "installer exit $($p.ExitCode)"
-          Get-Process | Where-Object { $_.Path -like '*orca*' } | Select-Object Name, Id, Path
+          Start-Sleep -Seconds 10
+          # This throwaway machine only: the installer may have opened the app.
+          Get-Process -Name 'Orca', 'orca-terminal-daemon', 'orca-terminal-host', 'orca-runtime' -ErrorAction SilentlyContinue | ForEach-Object { "closing $($_.Name) $($_.Path)"; $_ | Stop-Process -Force -ErrorAction SilentlyContinue }
+          Start-Sleep -Seconds 2
           $exe = Get-ChildItem "$env:LOCALAPPDATA\Programs", $env:ProgramFiles -Recurse -Depth 2 -Filter 'Orca.exe' -ErrorAction SilentlyContinue | Select-Object -First 1
           if (-not $exe) { Get-ChildItem "$env:LOCALAPPDATA\Programs" -Recurse -Depth 1 | Select-Object FullName; throw 'Orca.exe not found' }
           Copy-Item $exe.DirectoryName "$env:USERPROFILE\winlab\app" -Recurse
